@@ -1,13 +1,15 @@
 """
-AlphaSmart Trader — SPY/QQQ overnight-only paper account (sim, broker-less).
+AlphaSmart Trader — QQQ overnight-only paper account (sim, broker-less).
 
-Holds 50% SPY / 50% QQQ strictly overnight: buy the prior close, sell the
+Holds 100% QQQ strictly overnight (SPY dropped 2026-12-17: its overnight edge was
+~0 out of sample 2000-2020; QQQ positive in every period, strategy_retest.py T3): buy the prior close, sell the
 next open, flat intraday.  Research (vehicle_tests.py): overnight carried
 83-90% of SPY/QQQ cumulative return; break-even ~2.1-2.7 bps per side.
 
 Fills: buy prior close x (1 + COST_BPS), sell next open x (1 - COST_BPS), COST_BPS=1
 (liquid-ETF limit/auction execution).  A zero-cost gross shadow runs alongside.
-Prices: Alpaca IEX daily bars.  Never touches the Alpaca trading account.
+Prices: Alpaca SIP (consolidated) daily bars; free plan serves SIP older than 15 min.
+IEX first prints overstated the overnight edge (see strategy_retest.py T3).  Never touches the Alpaca trading account.
 
 State: reports/paper_trade/state/overnight_etf.{json,equity.jsonl,trades.jsonl}
 
@@ -33,7 +35,7 @@ from src.trader.overnight_runner import fetch_daily  # noqa: E402
 
 STATE_ROOT = Path(os.environ.get("OVERNIGHT_STATE_ROOT", _ROOT.parent / "reports" / "paper_trade" / "state"))
 CHANNEL = "overnight_etf"
-SYMBOLS = ["SPY", "QQQ"]
+SYMBOLS = ["QQQ"]
 INITIAL_CASH = 100_000.0
 COST_BPS = 1.0
 
@@ -67,7 +69,7 @@ def cmd_run(args: argparse.Namespace) -> int:
     if args.backfill_from:
         start = args.backfill_from
         start = (pd.Timestamp(start) - timedelta(days=7)).strftime("%Y-%m-%d")
-    df = fetch_daily(SYMBOLS, start)
+    df = fetch_daily(SYMBOLS, start, feed="sip")  # consolidated open = auction price (MOO-like)
     close = df.pivot(index="date", columns="symbol", values="c").sort_index()
     opn = df.pivot(index="date", columns="symbol", values="o").sort_index()
     dates = list(close.index)
@@ -89,8 +91,8 @@ def cmd_run(args: argparse.Namespace) -> int:
             if pd.isna(pc) or pd.isna(o):
                 legs.append({"symbol": s, "skipped": "missing price"})
                 continue
-            pn += a.equity / 2 * ((o * (1 - c)) / (pc * (1 + c)) - 1)
-            pg += a.gross_equity / 2 * (o / pc - 1)
+            pn += a.equity / len(SYMBOLS) * ((o * (1 - c)) / (pc * (1 + c)) - 1)
+            pg += a.gross_equity / len(SYMBOLS) * (o / pc - 1)
             legs.append({"symbol": s, "buy_px": round(pc, 4), "sell_px": round(o, 4),
                          "ret_gross_bps": round((o / pc - 1) * 1e4, 1)})
         a.equity += pn

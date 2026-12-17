@@ -70,13 +70,13 @@ def _keys() -> tuple[str, str]:
     return env["ALPACA_API_KEY"], env.get("ALPACA_SECRET") or env["ALPACA_API_SECRET"]
 
 
-def fetch_daily(symbols: list[str], start: str) -> pd.DataFrame:
-    """Long frame: date, symbol, o, c (split-adjusted IEX daily bars)."""
+def fetch_daily(symbols: list[str], start: str, feed: str = "iex") -> pd.DataFrame:
+    """Long frame: date, symbol, o, c (split-adjusted daily bars; feed iex or sip)."""
     key, secret = _keys()
     rows, token = [], None
     while True:
         params = {"symbols": ",".join(symbols), "timeframe": "1Day", "start": start,
-                  "feed": "iex", "adjustment": "split", "limit": 10000, "sort": "asc"}
+                  "feed": feed, "adjustment": "split", "limit": 10000, "sort": "asc"}
         if token:
             params["page_token"] = token
         req = urllib.request.Request(f"{BASE}?{urllib.parse.urlencode(params)}",
