@@ -13,7 +13,12 @@ avg +25 bp, t=4.6, test 2015+ Sharpe ~1.0):
 Fills (simulated; never touches the Alpaca trading account): at the official close
 (SIP daily bar) x (1 +/- COST_BPS).  Live trading would compute IBS a few minutes before
 the close and send a market-on-close order; the sim uses the final close (slightly
-optimistic).  Cash earns 0.  A zero-cost gross shadow runs alongside.
+optimistic).  A zero-cost gross shadow runs alongside.
+
+Idle cash earns CASH_APY, accrued per calendar day while flat (models Alpaca's High-Yield
+Cash program on uninvested balances: 3.56% APY advertised Sept 2026, variable, only for
+non-pattern-day-trader accounts; IBS holds overnight so it never day-trades).  Update
+CASH_APY when Alpaca changes the rate.
 
 State: reports/paper_trade/state/ibs_qqq.{json,equity.jsonl,trades.jsonl}
 
@@ -47,6 +52,7 @@ SYMBOL = "QQQ"
 THRESH = 0.2
 INITIAL_CASH = 100_000.0
 COST_BPS = 1.0
+CASH_APY = 0.0356
 
 
 def fetch_ohlc(start: str) -> pd.DataFrame:
@@ -79,6 +85,7 @@ class Acct:
     inception_session: Optional[str] = None
     sessions: int = 0
     trades: int = 0
+    interest: float = 0.0               # cumulative cash interest credited (net account)
 
 
 def _p(sfx: str) -> Path:
@@ -120,6 +127,12 @@ def cmd_run(args: argparse.Namespace) -> int:
         prev_c = float(df["c"].iloc[i - 1]) if i > 0 else None
         # 1. mark the open position from previous close to today's close
         pnl_n = pnl_g = 0.0
+        if not a.long and a.last_session:
+            days = (d - pd.Timestamp(a.last_session)).days
+            f = (1 + CASH_APY) ** (days / 365) - 1
+            a.interest += a.equity * f
+            a.equity *= 1 + f
+            a.gross_equity *= 1 + f
         if a.long and prev_c:
             r = c / prev_c - 1
             pnl_n, pnl_g = a.equity * r, a.gross_equity * r
@@ -157,6 +170,7 @@ def cmd_status(_a: argparse.Namespace) -> int:
     print(f"inception {a.inception_session}  last {a.last_session}  sessions {a.sessions}  trades {a.trades}")
     print(f"net   ${a.equity:,.2f} ({a.equity / INITIAL_CASH - 1:+.2%})")
     print(f"gross ${a.gross_equity:,.2f} ({a.gross_equity / INITIAL_CASH - 1:+.2%})")
+    print(f"cash interest earned ${a.interest:,.2f} at {CASH_APY:.2%} APY")
     print(f"position: {'LONG QQQ since close ' + str(a.entry_px) if a.long else 'cash'}")
     return 0
 
